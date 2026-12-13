@@ -3,7 +3,7 @@
 // ApiClient and a PairingService in its component body, which a tabbed page
 // would redo on every tab switch.
 
-import { createChromiumAdapter } from '../core/browser/chromium';
+import { createBrowserAdapter } from '../core/browser/factory';
 import type { BrowserAdapter } from '../core/browser/types';
 import { ActivityDB } from '../core/activity/store';
 import { PairingService } from '../core/pairing/pairing';
@@ -34,7 +34,7 @@ export function createRuntime(onBindingCreated?: () => Promise<void>): Runtime {
     const b = await bootstrap.get();
     return { serverUrl: b.serverUrl ?? '', token: b.deviceToken };
   });
-  const adapter = createChromiumAdapter(chrome.bookmarks);
+  const adapter = createBrowserAdapter(chrome.bookmarks);
   const pairing = new PairingService(client, bootstrap, db, onBindingCreated ?? (async () => undefined));
   return { chrome, db, activityDb, bootstrap, client, adapter, pairing };
 }

@@ -24,7 +24,9 @@ export async function mountFolderTree(adapter: BrowserAdapter): Promise<FolderTr
     for (const child of folders) await walk(child.id, child.title, id);
   };
 
-  const root = await adapter.getChildren('0');
+  // Chromium profiles use '0' as the hidden root; Firefox uses 'root________'.
+  const hiddenRootId = (await adapter.getNode('0')) ? '0' : 'root________';
+  const root = await adapter.getChildren(hiddenRootId);
   for (const child of root.filter((n) => n.type === 'folder')) {
     await walk(child.id, child.title, null);
   }

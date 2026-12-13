@@ -2,8 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActionIcon, Badge, Box, Button, Group, Stack, Text, Title } from '@mantine/core';
-import { PontisDB, type BindingRecord } from '../../core/store/db';
-import { createChromiumAdapter } from '../../core/browser/chromium';
+import { isUnsettledOp, PontisDB, type BindingRecord } from '../../core/store/db';
+import { createBrowserAdapter } from '../../core/browser/factory';
 import { countScopeBookmarks } from '../../core/browser/scopeCount';
 import { chromeApi } from '../../runtime/chromeApi';
 import { bindingStatus, recoveryNote, relTime, sortBindings } from '../../ui/bindingStatus';
@@ -12,16 +12,22 @@ import { PontisLogo } from '../../ui/PontisLogo';
 export function App() {
   const [bindings, setBindings] = useState<BindingRecord[]>([]);
   const [counts, setCounts] = useState<Record<string, number | null>>({});
+  const [outboxCounts, setOutboxCounts] = useState<Record<string, number>>({});
   const [syncing, setSyncing] = useState(false);
   const [syncError, setSyncError] = useState<string | null>(null);
   const counting = useRef(false);
+  const lastCountKey = useRef('');
 
-  const refreshCounts = useCallback(async (rows: BindingRecord[]) => {
+  const refreshCounts = useCallback(async (rows: BindingRecord[], force = false) => {
     if (rows.length === 0 || counting.current) return;
-    // The count is read from the browser, so it moves while the popup is open.
-    // One pass at a time: a slow tree must not stack scans behind the 2s poll.
+    const key = rows
+      .map((b) => `${b.id}:${b.lastSyncAt ?? 0}:${b.mount.mode}:${b.mount.folderBrowserId ?? ''}`)
+      .join('|');
+    if (!force && key === lastCountKey.current) return;
+    // The count is read from the browser, so skip re-scanning the entire tree
+    // on every 2s poll unless a binding changed or a manual sync just finished.
     counting.current = true;
-    const adapter = createChromiumAdapter(chromeApi().bookmarks);
+    const adapter = createBrowserAdapter(chromeApi().bookmarks);
     try {
       const next: Record<string, number | null> = {};
       await Promise.all(
@@ -29,6 +35,7 @@ export function App() {
           next[b.id] = await countScopeBookmarks(adapter, b.mount);
         }),
       );
+      lastCountKey.current = key;
       setCounts(next);
     } finally {
       counting.current = false;
@@ -37,13 +44,21 @@ export function App() {
 
   useEffect(() => {
     const db = new PontisDB();
-    const load = () =>
-      db.bindings.toArray().then((rows) => {
-        setBindings(rows);
-        void refreshCounts(rows);
-      });
+    const load = async () => {
+      const [rows, pendingOps] = await Promise.all([
+        db.bindings.toArray(),
+        db.pendingOps.filter((o) => isUnsettledOp(o)).toArray(),
+      ]);
+      const nextOutbox: Record<string, number> = {};
+      for (const op of pendingOps) {
+        nextOutbox[op.bindingId] = (nextOutbox[op.bindingId] ?? 0) + 1;
+      }
+      setBindings(rows);
+      setOutboxCounts(nextOutbox);
+      void refreshCounts(rows);
+    };
     void load();
-    const id = setInterval(load, 2000);
+    const id = setInterval(() => void load(), 2000);
     return () => clearInterval(id);
   }, [refreshCounts]);
 
@@ -60,7 +75,7 @@ export function App() {
     } finally {
       setSyncing(false);
       // A round may have just written bookmarks into the browser.
-      void refreshCounts(bindings);
+      void refreshCounts(bindings, true);
     }
   };
 
@@ -120,6 +135,10 @@ export function App() {
         {sortBindings(bindings).map((b) => {
           const st = bindingStatus(b);
           const count = counts[b.id];
+          const localPending = outboxCounts[b.id] ?? 0;
+          const needsAction =
+            b.state === 'waiting_user' || b.state === 'needs_recovery' || b.state === 'mount_missing';
+          const actionHref = `${chromeApi().runtime.getURL('options.html')}#sync&binding=${encodeURIComponent(b.id)}`;
           return (
             <Box key={b.id} className="pontis-block">
               <Group justify="space-between" wrap="nowrap">
@@ -147,6 +166,11 @@ export function App() {
                   同步已关闭，本机的改动会攒着
                 </Text>
               )}
+              {localPending > 0 && (
+                <Text size="xs" c="accentBlue">
+                  有 {localPending} 项本机改动待上传
+                </Text>
+              )}
               {!st.disabled && st.pending > 0 && (
                 <Text size="xs" c="recoveryOrange">
                   还有 {st.pending} 项远端改动没落到浏览器
@@ -161,6 +185,20 @@ export function App() {
                 <Text size="xs" c={b.lastNotice.level === 'error' ? 'errorRed' : 'recoveryOrange'}>
                   {b.lastNotice.message}
                 </Text>
+              )}
+              {needsAction && (
+                <Group justify="flex-end" mt={2}>
+                  <Button
+                    component="a"
+                    href={actionHref}
+                    target="_blank"
+                    size="compact-xs"
+                    variant="light"
+                    color={b.state === 'waiting_user' ? 'warningAmber' : 'errorRed'}
+                  >
+                    {b.state === 'waiting_user' ? '前往确认' : '前往处理'}
+                  </Button>
+                </Group>
               )}
             </Box>
           );

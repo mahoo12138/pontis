@@ -4,6 +4,7 @@
 // tab genuinely needs all of it, and handing over the hook result whole is what
 // keeps App() down to routing and layout.
 
+import { useEffect } from 'react';
 import { Badge, Box, Button, Code, Divider, Group, Select, Stack, Switch, Text, Title, Tooltip } from '@mantine/core';
 import { Section } from './Section';
 import { ResyncIntents } from './ResyncIntents';
@@ -13,13 +14,34 @@ import { bindingStatus, relTime, sortBindings } from './bindingStatus';
 import { isSyncEnabled } from '../core/store/db';
 import type { SyncState } from './useSyncState';
 
-export function SyncTab({ sync, paired }: { sync: SyncState; paired: boolean }) {
+export function SyncTab({
+  sync,
+  paired,
+  focusBindingId,
+}: {
+  sync: SyncState;
+  paired: boolean;
+  focusBindingId?: string | null;
+}) {
   const {
     busy, spaces, folders, addBinding, setAddBinding, bindings, sessions, attention,
     remountFolders, setRemountFolders, setConfirmUnbind, intents, intentChoices,
     setIntentChoice, setIntentChoices, defaultIntentDecision, issueChoices, setIssueChoices, counts,
     doBind, toggleSync, answerIssues, resolveIntents, doIntegrityCheck, doRemount,
   } = sync;
+
+  useEffect(() => {
+    if (!focusBindingId || bindings.length === 0) return;
+    const esc = typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+      ? CSS.escape(focusBindingId)
+      : focusBindingId.replace(/"/g, '\\"');
+    const target =
+      document.querySelector(`[data-recovery-binding-id="${esc}"]`) ??
+      document.querySelector(`[data-binding-id="${esc}"]`);
+    if (target && typeof target.scrollIntoView === 'function') {
+      target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  }, [focusBindingId, bindings.length]);
 
   return (
     <>
@@ -64,7 +86,12 @@ export function SyncTab({ sync, paired }: { sync: SyncState; paired: boolean }) 
                     {sortBindings(bindings).map((b) => {
                       const st = bindingStatus(b);
                       return (
-                        <Box key={b.id} className="pontis-block">
+                        <Box
+                          key={b.id}
+                          data-binding-id={b.id}
+                          className="pontis-block"
+                          style={focusBindingId === b.id ? { boxShadow: 'inset 2px 0 0 var(--mantine-color-accentBlue-6)' } : undefined}
+                        >
                           <Group justify="space-between" wrap="wrap">
                             <Group gap="xs" wrap="nowrap">
                               <Text fw={600} truncate maw={280}>
@@ -167,7 +194,12 @@ export function SyncTab({ sync, paired }: { sync: SyncState; paired: boolean }) 
                     );
                     const st = bindingStatus(b);
                     return (
-                      <Box key={b.id} className="pontis-block">
+                      <Box
+                        key={b.id}
+                        data-recovery-binding-id={b.id}
+                        className="pontis-block"
+                        style={focusBindingId === b.id ? { boxShadow: 'inset 2px 0 0 var(--mantine-color-accentBlue-6)' } : undefined}
+                      >
                         <Stack gap="sm">
                           <Group justify="space-between" wrap="nowrap">
                             <Title

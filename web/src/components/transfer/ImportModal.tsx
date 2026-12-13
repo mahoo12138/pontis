@@ -7,7 +7,6 @@ import {
   Modal,
   Radio,
   SegmentedControl,
-  Select,
   Stack,
   Text,
 } from '@mantine/core';
@@ -20,8 +19,7 @@ import type {
 } from '@pontis/api';
 import { useImportApply, useImportPreview } from '../../hooks/use-transfer';
 import { useNodes, useRootSlots } from '../../hooks/use-nodes';
-import { useSpaces } from '../../hooks/use-spaces';
-import { folderPaths } from '../../features/explorer';
+import FolderSelect, { buildFolderOptions, valueToParentRef } from '../common/FolderSelect';
 import { tokens } from '../../styles/semantic-tokens.css';
 import { mono } from '../../styles/management.css';
 
@@ -53,13 +51,12 @@ export default function ImportModal({
 }) {
   const preview = useImportPreview(spaceId);
   const apply = useImportApply(spaceId);
-  const { data: spacesData } = useSpaces();
   const { data: rootSlots } = useRootSlots(spaceId);
   const { data: nodesData } = useNodes(spaceId);
 
   const [format, setFormat] = useState<ImportFormat>('netscape_html');
   const [fileName, setFileName] = useState<string | null>(null);
-  const [fileContent, setFileContent] = useState<string>('@sample');
+  const [, setFileContent] = useState<string>('@sample');
   const [plan, setPlan] = useState<ImportPlan | null>(null);
   const [location, setLocation] = useState('root:');
   const [strategy, setStrategy] = useState<'merge' | 'replace'>('merge');
@@ -79,18 +76,15 @@ export default function ImportModal({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [opened]);
 
-  const locationOptions = useMemo(() => {
-    const opts: { value: string; label: string }[] = [];
-    for (const slot of rootSlots?.root_slots ?? []) {
-      opts.push({ value: `root:${slot.key}`, label: `根目录 / ${slot.display_name}` });
-    }
-    if (opts.length === 0) opts.push({ value: 'root:', label: '空间根目录' });
-    const paths = folderPaths(nodesData?.nodes ?? []);
-    for (const node of nodesData?.nodes ?? []) {
-      if (node.type === 'folder') opts.push({ value: `node:${node.id}`, label: paths.get(node.id) ?? node.title });
-    }
-    return opts;
-  }, [rootSlots, nodesData]);
+  const locationOptions = useMemo(
+    () =>
+      buildFolderOptions({
+        nodes: nodesData?.nodes ?? [],
+        rootSlots: rootSlots?.root_slots ?? [],
+        fallbackRootLabel: '空间根目录',
+      }),
+    [rootSlots, nodesData],
+  );
 
   // The on-open reset points the location at the bare 'root:' placeholder,
   // which is not one of the options once the space has root slots — confirming
@@ -115,11 +109,10 @@ export default function ImportModal({
 
   const handleConfirm = () => {
     if (!plan) return;
-    const [type, key] = location.split(':');
     apply.mutate(
       {
         plan_id: plan.plan_id,
-        parent: type === 'node' ? { type: 'node', id: key } : { type: 'root', key: key || undefined },
+        parent: valueToParentRef(location),
         strategy,
       },
       {
@@ -263,11 +256,10 @@ export default function ImportModal({
             显示前 {plan.entries.length} 项(共 {plan.total} 项)。预览绑定于当前修订,确认前如有变化将要求重新预览。
           </Text>
 
-          <Select
+          <FolderSelect
             label="目标位置"
-            data={locationOptions.map((o) => ({ value: o.value, label: o.label }))}
+            options={locationOptions}
             value={location}
-            searchable
             onChange={(v) => v && setLocation(v)}
           />
           <Radio.Group label="导入方式" value={strategy} onChange={(v) => setStrategy(v as 'merge' | 'replace')}>

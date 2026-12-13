@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react';
-import { Button, Group, Modal, Select } from '@mantine/core';
+import { Button, Group, Modal } from '@mantine/core';
 import type { Node, ParentRef, RootSlot } from '@pontis/api';
-import { listFolders, pathTitles } from '../../features/explorer';
 import type { TreeIndex } from '../../features/explorer';
+import FolderSelect, { buildFolderOptions } from '../common/FolderSelect';
 
 interface MoveNodesModalProps {
   opened: boolean;
@@ -13,11 +13,6 @@ interface MoveNodesModalProps {
   pending?: boolean;
   onClose: () => void;
   onSubmit: (parent: ParentRef, label: string) => void;
-}
-
-interface Target {
-  parent: ParentRef;
-  label: string;
 }
 
 /**
@@ -45,22 +40,13 @@ export default function MoveNodesModal({
     return ids;
   }, [nodes, index]);
 
-  // The indent this list used to draw said which folder was which; a path says
-  // the same thing in one line and stays readable while the list is filtered.
-  const targets = useMemo<Target[]>(() => {
-    const folders = listFolders(index, forbidden).map(({ node }) => ({
-      parent: { type: 'node' as const, id: node.id },
-      label: pathTitles(index, node.id).join(' / '),
-    }));
-    const roots = rootSlots.map((slot) => ({
-      parent: { type: 'root' as const, key: slot.key },
-      label: `根目录 / ${slot.display_name || '根目录'}`,
-    }));
-    return [...roots, ...folders];
-  }, [index, forbidden, rootSlots]);
+  const options = useMemo(
+    () => buildFolderOptions({ index, rootSlots, excludeIds: forbidden }),
+    [index, rootSlots, forbidden],
+  );
 
   const [choiceKey, setChoiceKey] = useState<string | null>(null);
-  const chosen = targets.find((t) => targetKey(t) === choiceKey);
+  const chosen = options.find((o) => o.value === choiceKey);
   // The modal unmounts its children on close but this component outlives it,
   // so the picked target is cleared by hand.
   const reset = () => setChoiceKey(null);
@@ -73,15 +59,14 @@ export default function MoveNodesModal({
         onClose();
       }}
       title={`移动 ${nodes.length} 项`}
-      size={380}
+      size={400}
     >
-      <Select
+      <FolderSelect
         label="目标文件夹"
         placeholder="选择要移动到哪个文件夹"
-        searchable
+        options={options}
         value={choiceKey}
-        onChange={setChoiceKey}
-        data={targets.map((t) => ({ value: targetKey(t), label: t.label }))}
+        onChange={(next) => setChoiceKey(next)}
       />
 
       <Group justify="flex-end" mt="md">
@@ -102,5 +87,3 @@ export default function MoveNodesModal({
     </Modal>
   );
 }
-
-const targetKey = (t: Target) => (t.parent.type === 'root' ? `root:${t.parent.key}` : `node:${t.parent.id}`);

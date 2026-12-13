@@ -7,7 +7,7 @@
 // core/sync/workerLoop, where it can be tested.
 
 import { defineBackground } from 'wxt/utils/define-background';
-import { createChromiumAdapter } from '../core/browser/chromium';
+import { createBrowserAdapter } from '../core/browser/factory';
 import { ApiClient } from '../core/transport/client';
 import { BootstrapStore } from '../core/store/bootstrap';
 import { PontisDB, logDiagnostic, releaseAllRunLocks } from '../core/store/db';
@@ -27,7 +27,7 @@ export default defineBackground(() => {
   const chrome = chromeApi();
   const db = new PontisDB();
   const bootstrap = new BootstrapStore(kvArea(chrome.storage.local));
-  const adapter = createChromiumAdapter(chrome.bookmarks);
+  const adapter = createBrowserAdapter(chrome.bookmarks);
   const client = new ApiClient(async () => {
     const b = await bootstrap.get();
     return { serverUrl: b.serverUrl ?? '', token: b.deviceToken };

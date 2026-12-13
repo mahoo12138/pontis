@@ -46,9 +46,16 @@ export default defineConfig({
   // a known path, and "glob the output dir and take the newest" silently ships
   // a stale or wrong-variant package (distribution doc §5).
   zip: {
-    artifactTemplate: newtabBuild
-      ? 'pontis-chromium-newtab-{{version}}.zip'
-      : 'pontis-chromium-{{version}}.zip',
+    // Keep the existing Chromium archive name intact for release staging,
+    // and emit distinct pontis-firefox-*.zip archives when targeting Firefox.
+    artifactTemplate:
+      process.env.PONTIS_BROWSER === 'firefox'
+        ? newtabBuild
+          ? 'pontis-firefox-newtab-{{version}}.zip'
+          : 'pontis-firefox-{{version}}.zip'
+        : newtabBuild
+          ? 'pontis-chromium-newtab-{{version}}.zip'
+          : 'pontis-chromium-{{version}}.zip',
     // Sources are only zipped for Firefox targets by default; a sources
     // archive is exactly the "extra file mixed into the release" staging is
     // told to refuse (doc §5 step 7).
@@ -81,9 +88,22 @@ export default defineConfig({
       writeFileSync(join(wxt.config.outDir, 'pontis-build.json'), `${JSON.stringify(buildMetadata, null, 2)}\n`);
     },
   },
-  manifest: {
+  manifest: ({ browser }) => ({
     name: e2eOrigin ? 'Pontis (E2E)' : newtabBuild ? 'Pontis (起始页)' : 'Pontis',
     description: 'Pontis self-hosted bookmark sync — browser replica',
+    ...(browser === 'firefox'
+      ? {
+          browser_specific_settings: {
+            gecko: {
+              id: newtabBuild ? 'pontis-newtab@pontis.local' : 'pontis@pontis.local',
+              strict_min_version: '128.0',
+              data_collection_permissions: {
+                required: ['none'],
+              },
+            },
+          },
+        }
+      : {}),
     // `search` is here for one call: handing a typed query to the browser's
     // own default search provider. It is not a site-access permission, and the
     // start page asks for nothing else (§16.4).
@@ -106,5 +126,5 @@ export default defineConfig({
     // reached. It blocks no website, collects nothing, and reports nothing.
     optional_permissions: ['notifications'],
     ...(e2eOrigin ? { host_permissions: [e2eOrigin] } : {}),
-  },
+  }),
 });

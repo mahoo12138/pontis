@@ -6,9 +6,11 @@
 import { describe, expect, it } from 'vitest';
 
 import { createChromiumAdapter } from './chromium';
+import { createFirefoxAdapter, FIREFOX_ROOT_IDS } from './firefox';
 import { FakeBrowserAdapter } from './fakeAdapter';
 import { removeByType, type BrowserAdapter } from './types';
 import { createFakeChromeApi } from '../../testing/fakeChromeBookmarks';
+import { createFakeFirefoxApi } from '../../testing/fakeFirefoxBookmarks';
 
 interface AdapterImpl {
   name: string;
@@ -44,6 +46,35 @@ const impls: AdapterImpl[] = [
         seedManagedFolder: (parentId, title) => {
           const id = String(seeded++);
           chrome.seedNode({ id, parentId, title, folderType: 'managed', unmodifiable: true });
+          return id;
+        },
+      };
+    },
+  },
+  {
+    name: 'firefox',
+    build: () => {
+      const firefox = createFakeFirefoxApi();
+      firefox.seedNode({ id: FIREFOX_ROOT_IDS.HIDDEN_ROOT, title: '' });
+      firefox.seedNode({
+        id: FIREFOX_ROOT_IDS.TOOLBAR,
+        parentId: FIREFOX_ROOT_IDS.HIDDEN_ROOT,
+        title: 'Bookmarks Bar',
+      });
+      firefox.seedNode({
+        id: FIREFOX_ROOT_IDS.UNFILED,
+        parentId: FIREFOX_ROOT_IDS.HIDDEN_ROOT,
+        title: 'Other Bookmarks',
+      });
+      let seeded = 500;
+      return {
+        adapter: createFirefoxAdapter(firefox),
+        rootId: FIREFOX_ROOT_IDS.TOOLBAR,
+        otherRootId: FIREFOX_ROOT_IDS.UNFILED,
+        hiddenRootId: FIREFOX_ROOT_IDS.HIDDEN_ROOT,
+        seedManagedFolder: (parentId, title) => {
+          const id = `ff_m_${seeded++}`;
+          firefox.seedNode({ id, parentId, title, unmodifiable: 'managed' });
           return id;
         },
       };
@@ -332,6 +363,43 @@ describe('fakeChromeBookmarks same-parent move quirk', () => {
     expect((await chrome.getChildren('1')).map((n) => n.title)).toEqual(['A', 'B', 'C']);
     await chrome.move(a.id, { parentId: '1', index: 2 });
     expect((await chrome.getChildren('1')).map((n) => n.title)).toEqual(['B', 'A', 'C']);
+  });
+});
+
+describe('firefox adapter specifics', () => {
+  it('maps permanent root GUIDs to folderType and hides separators while keeping logical order', async () => {
+    const firefox = createFakeFirefoxApi();
+    firefox.seedNode({ id: FIREFOX_ROOT_IDS.HIDDEN_ROOT, title: '' });
+    firefox.seedNode({ id: FIREFOX_ROOT_IDS.TOOLBAR, parentId: FIREFOX_ROOT_IDS.HIDDEN_ROOT, title: 'Bookmarks Toolbar' });
+    firefox.seedNode({ id: FIREFOX_ROOT_IDS.MENU, parentId: FIREFOX_ROOT_IDS.HIDDEN_ROOT, title: 'Bookmarks Menu' });
+    firefox.seedNode({ id: FIREFOX_ROOT_IDS.MOBILE, parentId: FIREFOX_ROOT_IDS.HIDDEN_ROOT, title: 'Mobile Bookmarks' });
+
+    const adapter = createFirefoxAdapter(firefox);
+    expect((await adapter.getNode(FIREFOX_ROOT_IDS.TOOLBAR))?.folderType).toBe('bookmarks-bar');
+    expect((await adapter.getNode(FIREFOX_ROOT_IDS.MENU))?.folderType).toBe('other');
+    expect((await adapter.getNode(FIREFOX_ROOT_IDS.MOBILE))?.folderType).toBe('mobile');
+
+    const a = await adapter.create(FIREFOX_ROOT_IDS.TOOLBAR, { title: 'A', url: 'https://a.test' });
+    firefox.seedNode({ id: 'sep-1', parentId: FIREFOX_ROOT_IDS.TOOLBAR, title: '', type: 'separator' });
+    const b = await adapter.create(FIREFOX_ROOT_IDS.TOOLBAR, { title: 'B', url: 'https://b.test' });
+    const c = await adapter.create(FIREFOX_ROOT_IDS.TOOLBAR, { title: 'C', url: 'https://c.test' });
+
+    expect(await adapter.getNode('sep-1')).toBeNull();
+    const children = await adapter.getChildren(FIREFOX_ROOT_IDS.TOOLBAR);
+    expect(children.map((n) => [n.title, n.index])).toEqual([
+      ['A', 0],
+      ['B', 1],
+      ['C', 2],
+    ]);
+
+    // Inserting at logical index 1 must place Mid between A and B despite the separator.
+    await adapter.create(FIREFOX_ROOT_IDS.TOOLBAR, { title: 'Mid', url: 'https://mid.test', index: 1 });
+    expect((await adapter.getChildren(FIREFOX_ROOT_IDS.TOOLBAR)).map((n) => n.title)).toEqual(['A', 'Mid', 'B', 'C']);
+
+    // Moving A to logical index 2 must land after B, not shifted by the hidden separator.
+    await adapter.move(a.id, FIREFOX_ROOT_IDS.TOOLBAR, 2);
+    expect((await adapter.getChildren(FIREFOX_ROOT_IDS.TOOLBAR)).map((n) => n.title)).toEqual(['Mid', 'B', 'A', 'C']);
+    expect(b.id).not.toBe(c.id);
   });
 });
 

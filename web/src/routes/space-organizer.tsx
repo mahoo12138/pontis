@@ -107,12 +107,15 @@ export default function SpaceOrganizerPage() {
 
 // ─── Link health ─────────────────────────────────────────────
 
+type ProblemFilter = 'all' | 'confirmed' | 'transient';
+
 function LinkHealthPanel({ spaceId }: { spaceId: string | undefined }) {
   const run = useLinkCheckRun(spaceId);
   const del = useDeleteBrokenLinks(spaceId);
   const { data, isError, error, refetch } = useLinkCheckResults(spaceId);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [filter, setFilter] = useState<ProblemFilter>('all');
 
   const results = data?.results ?? [];
   const running = !!data && data.done < data.total;
@@ -120,6 +123,16 @@ function LinkHealthPanel({ spaceId }: { spaceId: string | undefined }) {
     () => results.filter((r) => r.status_class !== 'ok_2xx'),
     [results],
   );
+  const confirmedCount = useMemo(
+    () => problems.filter((r) => r.status_class === 'client_4xx').length,
+    [problems],
+  );
+  const transientCount = problems.length - confirmedCount;
+  const visibleProblems = useMemo(() => {
+    if (filter === 'confirmed') return problems.filter((r) => r.status_class === 'client_4xx');
+    if (filter === 'transient') return problems.filter((r) => r.status_class !== 'client_4xx');
+    return problems;
+  }, [problems, filter]);
   const titleOf = (id: string) => results.find((r) => r.node_id === id)?.title ?? id;
 
   const toggle = (id: string) => {
@@ -212,6 +225,22 @@ function LinkHealthPanel({ spaceId }: { spaceId: string | undefined }) {
         </Group>
       </Group>
 
+      {problems.length > 0 && (
+        <Group mb="sm">
+          <SegmentedControl
+            size="xs"
+            value={filter}
+            onChange={(v) => setFilter(v as ProblemFilter)}
+            data={[
+              { label: `全部 (${problems.length})`, value: 'all' },
+              { label: `确认失效 (${confirmedCount})`, value: 'confirmed' },
+              { label: `暂时不可达 (${transientCount})`, value: 'transient' },
+            ]}
+            styles={{ root: { backgroundColor: tokens.hoverBg } }}
+          />
+        </Group>
+      )}
+
       <div
         style={{
           border: `1px solid ${tokens.subtleBorder}`,
@@ -219,13 +248,13 @@ function LinkHealthPanel({ spaceId }: { spaceId: string | undefined }) {
           overflow: 'hidden',
         }}
       >
-        {problems.map((result, i) => (
+        {visibleProblems.map((result, i) => (
           <CheckRow
             key={result.node_id}
             result={result}
             checked={selected.has(result.node_id)}
             onToggle={() => toggle(result.node_id)}
-            withBorder={i < problems.length - 1}
+            withBorder={i < visibleProblems.length - 1}
           />
         ))}
         {!running && problems.length === 0 && (
@@ -241,6 +270,20 @@ function LinkHealthPanel({ spaceId }: { spaceId: string | undefined }) {
           >
             <IconCheck size={28} stroke={1.2} style={{ color: tokens.syncHealthy }} />
             <Text fz="sm">所有链接都可以正常访问</Text>
+          </div>
+        )}
+        {!running && problems.length > 0 && visibleProblems.length === 0 && (
+          <div
+            style={{
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              gap: 6,
+              padding: '32px 0',
+              color: tokens.textSecondary,
+            }}
+          >
+            <Text fz="sm">当前筛选条件下没有问题链接</Text>
           </div>
         )}
       </div>
@@ -354,6 +397,7 @@ function DuplicatesPanel({ spaceId }: { spaceId: string | undefined }) {
   const { data, isLoading, isError, error, refetch } = useDuplicates(spaceId);
   const crud = useNodeCrud(spaceId);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  const [keepByGroup, setKeepByGroup] = useState<Record<string, string>>({});
   const [pendingDelete, setPendingDelete] = useState<string[] | null>(null);
 
   const groups = data?.groups ?? [];
@@ -424,7 +468,12 @@ function DuplicatesPanel({ spaceId }: { spaceId: string | undefined }) {
       </Text>
       {groups.map((group) => {
         const isOpen = expanded.has(group.id);
-        const dupCount = group.items.length - 1;
+        const selectedKeep = keepByGroup[group.id];
+        const keepId =
+          selectedKeep && group.items.some((i) => i.node_id === selectedKeep)
+            ? selectedKeep
+            : group.items[0]?.node_id;
+        const toDeleteIds = group.items.filter((i) => i.node_id !== keepId).map((i) => i.node_id);
         return (
           <div
             key={group.id}
@@ -472,45 +521,57 @@ function DuplicatesPanel({ spaceId }: { spaceId: string | undefined }) {
                 size="compact-xs"
                 variant="subtle"
                 color="errorRed"
-                onClick={() =>
-                  setPendingDelete(group.items.slice(1).map((i) => i.node_id))
-                }
+                disabled={toDeleteIds.length === 0}
+                onClick={() => setPendingDelete(toDeleteIds)}
               >
-                保留第一项,删除 {dupCount} 项
+                保留 1 项，删除 {toDeleteIds.length} 项
               </Button>
             </div>
             {isOpen &&
-              group.items.map((item) => (
-                <div
-                  key={item.node_id}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 10,
-                    padding: '7px 14px 7px 40px',
-                    borderTop: `1px solid ${tokens.subtleBorder}`,
-                  }}
-                >
-                  <Text fz={13} style={{ flex: '0 0 180px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    {item.title}
-                  </Text>
-                  <span className={mono} style={{ color: tokens.textSecondary, flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    {item.url}
-                  </span>
-                  <Text fz={12} c="dimmed" style={{ flexShrink: 0 }}>
-                    {item.path}
-                  </Text>
-                  <Tooltip label="仅删除这一项">
-                    <UnstyledButton
-                      aria-label={`删除 ${item.title}`}
-                      onClick={() => setPendingDelete([item.node_id])}
-                      style={{ color: tokens.textSecondary, display: 'inline-flex', padding: 4 }}
+              group.items.map((item) => {
+                const isKept = item.node_id === keepId;
+                return (
+                  <div
+                    key={item.node_id}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 10,
+                      padding: '7px 14px 7px 40px',
+                      borderTop: `1px solid ${tokens.subtleBorder}`,
+                      backgroundColor: isKept ? tokens.selectedBg : undefined,
+                    }}
+                  >
+                    <Button
+                      size="compact-xs"
+                      variant={isKept ? 'light' : 'subtle'}
+                      color={isKept ? 'healthyGreen' : 'coolGray'}
+                      onClick={() => setKeepByGroup((prev) => ({ ...prev, [group.id]: item.node_id }))}
+                      style={{ flexShrink: 0 }}
                     >
-                      <IconTrash size={14} stroke={1.5} />
-                    </UnstyledButton>
-                  </Tooltip>
-                </div>
-              ))}
+                      {isKept ? '已保留' : '设为保留'}
+                    </Button>
+                    <Text fz={13} style={{ flex: '0 0 180px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {item.title}
+                    </Text>
+                    <span className={mono} style={{ color: tokens.textSecondary, flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {item.url}
+                    </span>
+                    <Text fz={12} c="dimmed" style={{ flexShrink: 0 }}>
+                      {item.path}
+                    </Text>
+                    <Tooltip label="仅删除这一项">
+                      <UnstyledButton
+                        aria-label={`删除 ${item.title}`}
+                        onClick={() => setPendingDelete([item.node_id])}
+                        style={{ color: tokens.textSecondary, display: 'inline-flex', padding: 4 }}
+                      >
+                        <IconTrash size={14} stroke={1.5} />
+                      </UnstyledButton>
+                    </Tooltip>
+                  </div>
+                );
+              })}
           </div>
         );
       })}
@@ -523,7 +584,7 @@ function DuplicatesPanel({ spaceId }: { spaceId: string | undefined }) {
         styles={{ header: { fontSize: 15, fontWeight: 600 } }}
       >
         <Text fz={13}>
-          将保留每组中的第一个书签,移除所选的重复项。这个操作可以在 30 天内撤销。
+          将保留已选中的书签，移除其余重复项。这个操作可以在 30 天内撤销。
         </Text>
         <Group justify="flex-end" mt="lg">
           <Button variant="subtle" color="coolGray" onClick={() => setPendingDelete(null)}>

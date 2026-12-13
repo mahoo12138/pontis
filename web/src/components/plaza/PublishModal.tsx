@@ -5,6 +5,7 @@ import type { PublicationVisibility, Space } from '@pontis/api';
 import { usePublish } from '../../hooks/use-plaza';
 import { useNodes } from '../../hooks/use-nodes';
 import { folderPaths } from '../../features/explorer';
+import FolderSelect, { buildFolderOptions } from '../common/FolderSelect';
 
 /** The three things a user can publish (doc 10 §3), all stored as one tree. */
 type SourceKind = 'space' | 'folder' | 'bookmark';
@@ -53,18 +54,22 @@ export default function PublishModal({
   // Two folders called 「工作」are the normal case, not the exception, so a
   // folder is labelled with its whole path and a bookmark with the folder it
   // sits in — its own title stays the part worth reading first.
-  const sourceOptions = useMemo(() => {
+  const folderOptions = useMemo(
+    () =>
+      sourceKind === 'folder'
+        ? buildFolderOptions({ nodes: nodesData?.nodes ?? [], includeRoots: false })
+        : [],
+    [nodesData, sourceKind],
+  );
+  const bookmarkOptions = useMemo(() => {
+    if (sourceKind !== 'bookmark') return [];
     const nodes = nodesData?.nodes ?? [];
-    if (sourceKind === 'space') return [];
     const paths = folderPaths(nodes);
     return nodes
-      .filter((n) => n.type === sourceKind)
+      .filter((n) => n.type === 'bookmark')
       .map((n) => ({
         value: n.id,
-        label:
-          sourceKind === 'folder'
-            ? paths.get(n.id) ?? n.title
-            : `${n.title}  ·  ${n.parent_id ? paths.get(n.parent_id) ?? '根目录' : '根目录'}`,
+        label: `${n.title}  ·  ${n.parent_id ? paths.get(n.parent_id) ?? '根目录' : '根目录'}`,
       }));
   }, [nodesData, sourceKind]);
 
@@ -139,11 +144,22 @@ export default function PublishModal({
             setSource('');
           }}
         />
-        {sourceKind !== 'space' && (
+        {sourceKind === 'folder' && (
+          <FolderSelect
+            label="发布内容"
+            placeholder="选择文件夹…"
+            options={folderOptions}
+            value={source ? `node:${source}` : null}
+            onChange={(_v, opt) =>
+              setSource(opt?.parent.type === 'node' ? (opt.parent.id ?? '') : '')
+            }
+          />
+        )}
+        {sourceKind === 'bookmark' && (
           <Select
-            label={sourceKind === 'folder' ? '发布内容' : '发布书签'}
-            placeholder={sourceKind === 'folder' ? '选择文件夹…' : '选择书签…'}
-            data={sourceOptions}
+            label="发布书签"
+            placeholder="选择书签…"
+            data={bookmarkOptions}
             value={source || null}
             searchable
             onChange={(v) => setSource(v ?? '')}

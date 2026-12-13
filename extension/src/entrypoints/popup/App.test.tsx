@@ -5,22 +5,29 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MantineProvider } from '@mantine/core';
-import type { BindingRecord } from '../../core/store/db';
+import type { BindingRecord, PendingOpRecord } from '../../core/store/db';
 import { pontisTheme } from '../../theme/pontisTheme';
 import { App } from './App';
 
 const fixture = vi.hoisted(() => ({
   bindings: [] as BindingRecord[],
+  pendingOps: [] as PendingOpRecord[],
   sendMessage: vi.fn(),
   countBookmarks: vi.fn(),
 }));
 
 vi.mock('../../core/store/db', () => ({
+  isUnsettledOp: (op: PendingOpRecord) => op.status !== 'RESOLVED',
   PontisDB: class {
     bindings = { toArray: async () => fixture.bindings };
+    pendingOps = {
+      filter: (fn: (o: PendingOpRecord) => boolean) => ({
+        toArray: async () => fixture.pendingOps.filter(fn),
+      }),
+    };
   },
 }));
-vi.mock('../../core/browser/chromium', () => ({ createChromiumAdapter: () => ({}) }));
+vi.mock('../../core/browser/factory', () => ({ createBrowserAdapter: () => ({}) }));
 vi.mock('../../core/browser/scopeCount', () => ({
   countScopeBookmarks: fixture.countBookmarks,
 }));
@@ -67,6 +74,7 @@ async function renderPopup() {
 describe('popup 手动同步', () => {
   beforeEach(() => {
     fixture.bindings = [binding()];
+    fixture.pendingOps = [];
     fixture.sendMessage.mockReset().mockResolvedValue({ ok: true });
     fixture.countBookmarks.mockReset().mockResolvedValue(2);
   });
@@ -157,5 +165,29 @@ describe('popup 手动同步', () => {
     await waitFor(() => expect(button.disabled).toBe(false));
     expect(fixture.sendMessage).toHaveBeenCalledTimes(1);
     expect(fixture.sendMessage).toHaveBeenCalledWith({ type: 'pontis/manual-sync' });
+  });
+
+  it('显示本机待上传改动数，并在待确认状态提供深链直达设置页对应绑定', async () => {
+    fixture.bindings = [binding({ id: 'binding-wait', state: 'waiting_user' })];
+    const mkOp = (opId: string, status: PendingOpRecord['status']): PendingOpRecord => ({
+      opId,
+      bindingId: 'binding-wait',
+      clientSeq: 1,
+      baseRevision: 1,
+      status,
+      type: 'create',
+      nodeId: '',
+      createdAt: 1,
+    });
+    fixture.pendingOps = [
+      mkOp('op-1', 'QUEUED'),
+      mkOp('op-2', 'IN_FLIGHT'),
+      mkOp('op-3', 'RESOLVED'),
+    ];
+    await renderPopup();
+
+    expect(await screen.findByText('有 2 项本机改动待上传')).toBeTruthy();
+    const actionLink = screen.getByRole<HTMLAnchorElement>('link', { name: '前往确认' });
+    expect(actionLink.href).toBe('chrome-extension://pontis-test/options.html#sync&binding=binding-wait');
   });
 });

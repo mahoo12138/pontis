@@ -237,12 +237,22 @@ export default function SpaceBackupsPage() {
         styles={{ header: { fontSize: 15, fontWeight: 600 } }}
       >
         <Text fz={13}>
-          空间已恢复到所选备份,并进入 Epoch {restored?.epoch}。
+          空间已恢复到所选备份，并进入 Epoch {restored?.epoch}。
           每台已绑定设备现在都停在「待初始化」，要各自跑一次对账才会回到 active——
           扩展会在下一次同步触发时自动开始，也可以在扩展设置里手动推进。
         </Text>
         <Group justify="flex-end" mt="lg">
-          <Button onClick={() => setRestored(null)}>知道了</Button>
+          <Button variant="subtle" color="coolGray" onClick={() => setRestored(null)}>
+            留在此页
+          </Button>
+          <Button
+            onClick={() => {
+              setRestored(null);
+              navigate('/devices');
+            }}
+          >
+            查看设备同步进度
+          </Button>
         </Group>
       </Modal>
 

@@ -65,16 +65,27 @@ type Tab = 'account' | 'sync' | 'activity' | 'start-page' | 'log';
  * undoes the link.
  */
 function initialTab(): Tab {
-  const h = window.location.hash.slice(1);
-  if (h === 'sync' || h === 'log' || h === 'activity') return h;
-  if (h === 'start-page' && newtabBuild) return h;
+  const raw = window.location.hash.slice(1);
+  const tabPart = raw.split('&')[0];
+  if (tabPart === 'sync' || tabPart === 'log' || tabPart === 'activity') return tabPart;
+  if (tabPart === 'start-page' && newtabBuild) return tabPart;
   return 'account';
+}
+
+function initialFocusBindingId(): string | null {
+  const raw = window.location.hash.slice(1);
+  for (const part of raw.split('&').slice(1)) {
+    const [k, v] = part.split('=');
+    if (k === 'binding' && v) return decodeURIComponent(v);
+  }
+  return null;
 }
 
 export function App() {
   const { chrome, db, bootstrap, client, adapter, pairing } = runtime;
 
   const [tab, setTab] = useState<Tab>(initialTab);
+  const [focusBindingId, setFocusBindingId] = useState<string | null>(initialFocusBindingId);
 
   /** Switch tab and put it in the address.
    *
@@ -85,6 +96,7 @@ export function App() {
    * reader already left. */
   const selectTab = useCallback((next: Tab) => {
     setTab(next);
+    setFocusBindingId(null);
     window.history.replaceState(null, '', `#${next}`);
   }, []);
   const [unpairOpen, setUnpairOpen] = useState(false);
@@ -232,7 +244,7 @@ export function App() {
           </Tabs.Panel>
 
           <Tabs.Panel value="sync">
-            <SyncTab sync={sync} paired={paired} />
+            <SyncTab sync={sync} paired={paired} focusBindingId={focusBindingId} />
           </Tabs.Panel>
 
           {newtabBuild && (

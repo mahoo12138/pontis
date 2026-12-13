@@ -15,7 +15,7 @@ import { previewApplyPublication } from '@pontis/api/endpoints/plaza';
 import { useApplyPublication } from '../../hooks/use-plaza';
 import { useNodes, useRootSlots } from '../../hooks/use-nodes';
 import { useSpaces } from '../../hooks/use-spaces';
-import { folderPaths } from '../../features/explorer';
+import FolderSelect, { buildFolderOptions, valueToParentRef } from '../common/FolderSelect';
 import { tokens } from '../../styles/semantic-tokens.css';
 
 /**
@@ -56,19 +56,14 @@ export default function ImportModal({
   const { data: rootSlots } = useRootSlots(spaceId || undefined);
   const { data: nodesData } = useNodes(spaceId || undefined);
 
-  const locationOptions = useMemo(() => {
-    const opts: { value: string; label: string }[] = [];
-    for (const slot of rootSlots?.root_slots ?? []) {
-      opts.push({ value: `root:${slot.key}`, label: `根目录 / ${slot.display_name}` });
-    }
-    const paths = folderPaths(nodesData?.nodes ?? []);
-    for (const node of nodesData?.nodes ?? []) {
-      if (node.type === 'folder') {
-        opts.push({ value: `node:${node.id}`, label: paths.get(node.id) ?? node.title });
-      }
-    }
-    return opts;
-  }, [rootSlots, nodesData]);
+  const locationOptions = useMemo(
+    () =>
+      buildFolderOptions({
+        nodes: nodesData?.nodes ?? [],
+        rootSlots: rootSlots?.root_slots ?? [],
+      }),
+    [rootSlots, nodesData],
+  );
 
   // Switching space resets the location to a placeholder that is not one of
   // these options, and sending it asks the server for a root slot that does
@@ -92,14 +87,11 @@ export default function ImportModal({
   const targetLabel =
     locationOptions.find((o) => o.value === location)?.label ?? '所选位置';
 
-  const requestParams = (): ApplyPublicationRequest => {
-    const [type, key] = location.split(':');
-    return {
-      space_id: spaceId,
-      parent: type === 'node' ? { type: 'node', id: key } : { type: 'root', key: key || undefined },
-      strategy,
-    };
-  };
+  const requestParams = (): ApplyPublicationRequest => ({
+    space_id: spaceId,
+    parent: valueToParentRef(location),
+    strategy,
+  });
 
   const handlePreview = () => {
     if (!spaceId) return;
@@ -157,11 +149,10 @@ export default function ImportModal({
           searchable
           onChange={(v) => v && setSpaceId(v)}
         />
-        <Select
+        <FolderSelect
           label="目标位置"
-          data={locationOptions.map((o) => ({ value: o.value, label: o.label }))}
+          options={locationOptions}
           value={location}
-          searchable
           onChange={(v) => v && setLocation(v)}
         />
         <Radio.Group

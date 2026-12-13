@@ -93,9 +93,10 @@ export interface ChromeGlobal {
 }
 
 export function chromeApi(): ChromeGlobal {
-  const c = (globalThis as { chrome?: Partial<ChromeGlobal> }).chrome;
+  const g = globalThis as { browser?: Partial<ChromeGlobal>; chrome?: Partial<ChromeGlobal> };
+  const c = g.browser?.bookmarks ? g.browser : g.chrome;
   if (!c?.bookmarks || !c.storage || !c.alarms || !c.runtime || !c.permissions || !c.tabs) {
-    throw new Error('Pontis: chrome APIs unavailable in this context');
+    throw new Error('Pontis: browser/chrome extension APIs unavailable in this context');
   }
   return c as ChromeGlobal;
 }
