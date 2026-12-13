@@ -600,7 +600,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.Username != "" {
-		if ok, retryAfter := s.authLimiter().AllowAccount(req.Username); !ok {
+		if ok, retryAfter := s.authLimiter().AllowIPAccount(s.clientIP(r), req.Username); !ok {
 			w.Header().Set("Retry-After", fmt.Sprintf("%d", int(math.Ceil(retryAfter.Seconds()))))
 			s.writeError(w, r, http.StatusTooManyRequests, "RATE_LIMITED", "too many login attempts for this account")
 			return
@@ -637,7 +637,9 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, r, http.StatusUnauthorized, "SESSION_INVALID", "no active session")
 		return
 	}
-	http.SetCookie(w, &http.Cookie{Name: SessionCookie, Value: "", Path: "/", MaxAge: -1})
+	cleared := s.sessionCookie(r, "")
+	cleared.MaxAge = -1
+	http.SetCookie(w, cleared)
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
 

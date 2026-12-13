@@ -11,7 +11,8 @@ import (
 )
 
 // RateLimiter implements a bounded in-memory token bucket keyed by client IP
-// or account identifier to absorb auth brute-force bursts (R21).
+// or (IP, account) pair to absorb auth brute-force bursts (R21) without
+// allowing a single external IP to lock out a legitimate account globally.
 type RateLimiter struct {
 	mu          sync.Mutex
 	buckets     map[string]*tokenBucket
@@ -22,6 +23,7 @@ type RateLimiter struct {
 	acctBurst   int
 	acctRefill  time.Duration
 	maxIdleAge  time.Duration
+	maxBuckets  int
 }
 
 type tokenBucket struct {
@@ -29,6 +31,8 @@ type tokenBucket struct {
 	lastRefill time.Time
 	lastSeen   time.Time
 }
+
+const defaultMaxBuckets = 4096
 
 // NewRateLimiter constructs a rate limiter with explicit burst and refill rates.
 func NewRateLimiter(ipBurst int, ipRefill time.Duration, acctBurst int, acctRefill time.Duration) *RateLimiter {
@@ -40,6 +44,7 @@ func NewRateLimiter(ipBurst int, ipRefill time.Duration, acctBurst int, acctRefi
 		acctBurst:  acctBurst,
 		acctRefill: acctRefill,
 		maxIdleAge: 15 * time.Minute,
+		maxBuckets: defaultMaxBuckets,
 	}
 }
 
@@ -56,16 +61,21 @@ func (rl *RateLimiter) allow(key string, burst int, refillEvery time.Duration) (
 	defer rl.mu.Unlock()
 
 	if now.Sub(rl.lastSweep) > time.Minute && len(rl.buckets) > 256 {
-		for k, b := range rl.buckets {
-			if now.Sub(b.lastSeen) > rl.maxIdleAge {
-				delete(rl.buckets, k)
-			}
-		}
-		rl.lastSweep = now
+		rl.sweepIdleLocked(now)
 	}
 
 	b, ok := rl.buckets[key]
 	if !ok {
+		limit := rl.maxBuckets
+		if limit <= 0 {
+			limit = defaultMaxBuckets
+		}
+		if len(rl.buckets) >= limit {
+			rl.sweepIdleLocked(now)
+		}
+		if len(rl.buckets) >= limit {
+			rl.evictOldestLocked()
+		}
 		b = &tokenBucket{tokens: float64(burst), lastRefill: now, lastSeen: now}
 		rl.buckets[key] = b
 	}
@@ -89,8 +99,40 @@ func (rl *RateLimiter) allow(key string, burst int, refillEvery time.Duration) (
 	return false, wait
 }
 
+func (rl *RateLimiter) sweepIdleLocked(now time.Time) {
+	for k, b := range rl.buckets {
+		if now.Sub(b.lastSeen) > rl.maxIdleAge {
+			delete(rl.buckets, k)
+		}
+	}
+	rl.lastSweep = now
+}
+
+func (rl *RateLimiter) evictOldestLocked() {
+	var oldestKey string
+	var oldestTime time.Time
+	first := true
+	for k, b := range rl.buckets {
+		if first || b.lastSeen.Before(oldestTime) {
+			oldestKey = k
+			oldestTime = b.lastSeen
+			first = false
+		}
+	}
+	if !first {
+		delete(rl.buckets, oldestKey)
+	}
+}
+
 func (rl *RateLimiter) AllowIP(ip string) (bool, time.Duration) {
 	return rl.allow("ip:"+ip, rl.ipBurst, rl.ipRefill)
+}
+
+// AllowIPAccount scopes per-account throttling to the caller's IP so brute
+// force from one source cannot lock out the legitimate owner on another IP.
+func (rl *RateLimiter) AllowIPAccount(ip, account string) (bool, time.Duration) {
+	norm := strings.ToLower(strings.TrimSpace(account))
+	return rl.allow("ipacct:"+ip+":"+norm, rl.acctBurst, rl.acctRefill)
 }
 
 func (rl *RateLimiter) AllowAccount(account string) (bool, time.Duration) {

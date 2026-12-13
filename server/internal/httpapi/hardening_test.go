@@ -96,3 +96,35 @@ func TestHardeningBodyLimitsSyncCapRateLimitAndBackupProtection(t *testing.T) {
 		t.Fatal("burst login attempts were never rate limited")
 	}
 }
+
+func TestRateLimiterIPAccountIsolationAndBoundedBuckets(t *testing.T) {
+	now := time.Date(2026, 12, 13, 12, 0, 0, 0, time.UTC)
+	rl := NewRateLimiter(10, time.Minute, 2, time.Minute)
+	rl.nowFunc = func() time.Time { return now }
+	rl.maxBuckets = 4
+
+	// Attacker IP exhausts its per-(IP, account) quota for admin.
+	if ok, _ := rl.AllowIPAccount("203.0.113.10", "admin"); !ok {
+		t.Fatal("first attempt from attacker IP should pass")
+	}
+	if ok, _ := rl.AllowIPAccount("203.0.113.10", "admin"); !ok {
+		t.Fatal("second attempt from attacker IP should pass")
+	}
+	if ok, wait := rl.AllowIPAccount("203.0.113.10", "admin"); ok || wait <= 0 {
+		t.Fatalf("third attempt from attacker IP should be throttled, got ok=%v wait=%v", ok, wait)
+	}
+
+	// Legitimate admin logging in from a different IP is NOT locked out.
+	if ok, _ := rl.AllowIPAccount("198.51.100.7", "Admin"); !ok {
+		t.Fatal("legitimate IP should not be locked out by another IP's failed attempts")
+	}
+
+	// Flooding unique keys never grows buckets past maxBuckets.
+	for i := 0; i < 20; i++ {
+		now = now.Add(time.Second)
+		rl.AllowIP(fmt.Sprintf("192.0.2.%d", i))
+	}
+	if got := len(rl.buckets); got > rl.maxBuckets {
+		t.Fatalf("bucket map grew to %d, want <= %d", got, rl.maxBuckets)
+	}
+}

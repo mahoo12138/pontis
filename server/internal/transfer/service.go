@@ -86,7 +86,10 @@ type ApplyResult struct {
 
 // planTTL bounds how long a preview stays valid; plans are operational
 // temporary data (doc 14 §7).
-const planTTL = time.Hour
+const (
+	planTTL         = time.Hour
+	defaultMaxPlans = 64
+)
 
 // Service implements export and import planning/application.
 type Service struct {
@@ -97,6 +100,10 @@ type Service struct {
 	// SafetyBackup, when wired, captures a safety backup before a root-level
 	// replace import overwrites existing bookmarks (doc 11 §9).
 	SafetyBackup func(ctx context.Context, space canonical.SpaceID) error
+
+	// MaxPlans caps in-memory preview plans to prevent unbounded memory growth
+	// under repeated large import previews. Zero defaults to defaultMaxPlans.
+	MaxPlans int
 
 	mu    sync.Mutex
 	plans map[string]Plan
@@ -431,13 +438,33 @@ func (s *Service) Preview(ctx context.Context, space canonical.SpaceID, format F
 	}
 	plan.ID = id.String()
 
-	// Prune stale plans while we hold the lock.
+	// Prune stale plans and enforce bounded capacity while we hold the lock.
 	s.mu.Lock()
 	now := time.Now().UTC()
 	for k, v := range s.plans {
 		if now.Sub(v.CreatedAt) > planTTL {
 			delete(s.plans, k)
 		}
+	}
+	limit := s.MaxPlans
+	if limit <= 0 {
+		limit = defaultMaxPlans
+	}
+	for len(s.plans) >= limit {
+		var oldestKey string
+		var oldestTime time.Time
+		first := true
+		for k, v := range s.plans {
+			if first || v.CreatedAt.Before(oldestTime) {
+				oldestKey = k
+				oldestTime = v.CreatedAt
+				first = false
+			}
+		}
+		if first {
+			break
+		}
+		delete(s.plans, oldestKey)
 	}
 	s.plans[plan.ID] = *plan
 	s.mu.Unlock()
