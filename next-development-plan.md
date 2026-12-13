@@ -16,16 +16,21 @@
 | 导入预览内存有界与注销 Cookie 对齐 | `transfer.Service` 增加 `MaxPlans` 上限淘汰最旧预览；`handleLogout` 复用 `sessionCookie` 安全属性 | 已完成（单测通过） |
 | 扩展协议 Golden Fixture 直连 | 在 `extension/src/core/protocol` 直接用生产校验器消费 `fixtures/protocol/*.json`，消除与 `@pontis/protocol` 的契约漂移盲区 | 已完成（5 项契约测试与类型检查通过） |
 
-### 阶段二：`v0.3.0`（体验闭环、前端底座演进与跨浏览器，当前开发轮）
+### 阶段二：`v0.3.0`（体验闭环、文件夹选择器统一与 Firefox MV3，已完成）
 
-将原 `v0.2.x` 体验增强与 `v0.3.0` 底座演进合并推进，按子模块逐批交付与回归：
+已将原 `v0.2.x` 体验增强与 `v0.3.0` 跨浏览器、前端交互统一合并交付并打标 `v0.3.0`（[`docs/releases/v0.3.0.md`](docs/releases/v0.3.0.md)）：
 
-1. **扩展同步状态与可操作性**：Popup 展示本机待上传数（outbox pending）、远端待应用数、最近成功时间与错误/下一步提示；`waiting_user` / `needs_recovery` 一键深链跳转到 Options 对应 Binding；优化 Popup 书签统计避免 2 秒全树轮询。
-2. **Web 搜索升级**：增加空间筛选、域名筛选、命中节点完整路径展示与稳定相关性排序（标题精确/前缀 > 标题包含 > 域名 > URL），保留 URL 查询参数。
-3. **整理与恢复闭环**：重复书签分组允许自选保留项并预览待删清单；失效链接区分「确认失效（4xx）」与「暂时不可达（超时/5xx/网络）」支持分类筛选；备份恢复完成弹窗增加直达「设备」页查看各端重连进度的引导。
-4. **Mantine 7 → 8 升级与树形选择器统一**：按 [`mantine-9-upgrade-assessment.md`](mantine-9-upgrade-assessment.md) 方案平滑升级至 8.x 脱离 legacy 线（不绑定 React 19）；统一封装 Web 侧带路径展示的文件夹选择器，替换 4 处扁平/手写选择。
-5. **Firefox MV3 适配**：基于 `BrowserAdapter` 实现 `firefox.ts`（root 映射、separator 过滤、`bookmarks.move` 下标差异），跑通 `adapterContract.test.ts` 并扩展 `wxt.config.ts` 与分发 catalog。
-6. **外部 API Token 能力扩展（按需）**：视脚本集成需求评估开放只读搜索或导入导出 Scope。
+1. **扩展同步状态与可操作性**：Popup 展示本机待上传数（outbox pending）、远端待应用数、最近成功时间与错误/下一步提示；`waiting_user` / `needs_recovery` / `mount_missing` 一键深链跳转到 Options 对应 Binding 并自动滚动高亮；优化 Popup 书签统计避免 2 秒全树轮询。✅
+2. **Web 搜索升级**：增加空间筛选、域名筛选、命中节点完整路径展示与稳定相关性排序（标题精确/前缀 > 标题包含 > 域名 > URL），保留 URL 查询参数。✅
+3. **整理与恢复闭环**：重复书签分组允许自选保留项；失效链接区分「确认失效（4xx）」与「暂时不可达（超时/5xx/网络）」支持分类筛选；备份恢复完成弹窗增加直达「设备」页查看各端重连进度的引导。✅
+4. **Web 树形/路径文件夹选择器统一**：新增通用 `FolderSelect` 组件，统一替换 `MoveNodesModal`、`transfer/ImportModal`、`plaza/ImportModal`、`plaza/PublishModal` 4 处选择交互。✅
+5. **Firefox MV3 适配**：基于 `BrowserAdapter` 实现 `firefox.ts`（root GUID 映射、separator 过滤与逻辑下标换算、`bookmarks.move` 移除后下标语义、`unmodifiable: 'managed'`），`adapterContract.test.ts` 三端 57 项契约测试通过，并扩展 `wxt.config.ts` 与 `package.json` 支持 `firefox --mv3` 生产构建。✅
+
+### 阶段三：`v0.3.1` / 后续演进（待排期）
+
+1. **Mantine 7 → 8 依赖升级**：按 [`mantine-9-upgrade-assessment.md`](mantine-9-upgrade-assessment.md) 在联网环境下执行 `@mantine/*` `7.15.0` → `8.3.18` 升级与视觉回归（不绑定 React 19）。
+2. **外部 API Token 能力扩展（按需）**：视脚本集成需求评估开放只读搜索或导入导出 Scope。
+3. **真实多端验收**：Chromium/Edge/Firefox 发布 ZIP 首次权限授权、恢复后双端回连、整实例离线备份回退演练。
 
 ## 历史计划（2026-10-18）
 

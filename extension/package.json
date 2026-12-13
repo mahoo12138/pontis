@@ -1,6 +1,6 @@
 {
   "name": "@pontis/extension",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -10,7 +10,9 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "build:newtab": "PONTIS_NEWTAB=1 wxt build",
-    "zip:newtab": "PONTIS_NEWTAB=1 wxt zip"
+    "zip:newtab": "PONTIS_NEWTAB=1 wxt zip",
+    "build:firefox": "PONTIS_BROWSER=firefox wxt build -b firefox --mv3",
+    "zip:firefox": "PONTIS_BROWSER=firefox wxt zip -b firefox --mv3"
   },
   "dependencies": {
     "@mantine/core": "^7.15.0",
